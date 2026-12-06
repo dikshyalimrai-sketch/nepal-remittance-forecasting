@@ -1,10 +1,10 @@
-"""Load the cleaned monthly dataset (CSV) into MySQL.
+﻿"""Load the cleaned monthly dataset (CSV) into MySQL.
 
-Reads DATA_FILE, empties monthly_data and reloads it (same idea as the ETL
-"truncate and reload" step). Runs once when the stack starts.
+Reads DATA_FILE, empties monthly_data and reloads it. Runs once when the stack starts.
 """
 import os
 import sys
+import time
 
 import pandas as pd
 from sqlalchemy import create_engine, text
@@ -33,6 +33,18 @@ def main() -> int:
         d=os.environ["DB_DATABASE"],
     )
     engine = create_engine(url)
+    # MySQL may still be starting: retry for up to about 2 minutes.
+    for attempt in range(1, 41):
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+            break
+        except Exception as exc:
+            print(f"Waiting for MySQL (attempt {attempt}/40): {exc.__class__.__name__}")
+            time.sleep(3)
+    else:
+        print("ERROR: could not connect to MySQL")
+        return 1
     with engine.begin() as conn:
         conn.execute(text("DELETE FROM monthly_data"))
         df.to_sql("monthly_data", conn, if_exists="append", index=False)
