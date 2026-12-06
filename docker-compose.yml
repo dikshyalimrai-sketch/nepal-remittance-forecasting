@@ -1,0 +1,79 @@
+# AI-Based Nepal Remittance Forecasting System
+# Start everything with:  docker compose up --build
+services:
+  db:
+    image: mysql:8.0
+    container_name: remittance_db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${DB_DATABASE}
+      MYSQL_USER: ${DB_USERNAME}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "${DB_PORT:-3307}:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  backend:
+    # Backend: Python data and forecasting code. Loads the cleaned dataset into MySQL, then exits.
+    build: ./backend
+    container_name: remittance_backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_DATABASE: ${DB_DATABASE}
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DATA_FILE: /data/monthly_merged_v3.csv
+    volumes:
+      - ./data:/data:ro
+      - ./backend:/app
+    restart: "no"
+
+  frontend:
+    # Frontend: Laravel dashboard (Blade + Tailwind + Chart.js)
+    build: ./frontend
+    container_name: remittance_frontend
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_completed_successfully
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      APP_DEBUG: ${APP_DEBUG:-true}
+      APP_URL: http://localhost:${WEB_PORT:-8080}
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_DATABASE: ${DB_DATABASE}
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    volumes:
+      - ./frontend:/var/www/html
+
+  phpmyadmin:
+    image: phpmyadmin:5
+    container_name: remittance_phpmyadmin
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PMA_HOST: db
+    ports:
+      - "${PMA_PORT:-8081}:80"
+
+volumes:
+  db_data:
